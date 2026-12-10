@@ -1,0 +1,85 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "mingw-x64-release",
+      "displayName": "MinGW-w64 x64 Release (Ninja) -- primary release",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-mingw-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "GH_BUILD_TESTS": "ON",
+        "CMAKE_C_COMPILER": "F:/_/mingw/bin/gcc.exe",
+        "CMAKE_RC_COMPILER": "F:/_/mingw/bin/windres.exe"
+      }
+    },
+    {
+      "name": "mingw-x64-debug",
+      "displayName": "MinGW-w64 x64 Debug (Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-mingw-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "GH_BUILD_TESTS": "ON",
+        "CMAKE_C_COMPILER": "F:/_/mingw/bin/gcc.exe",
+        "CMAKE_RC_COMPILER": "F:/_/mingw/bin/windres.exe"
+      }
+    },
+    {
+      "name": "msvc-x64-release",
+      "displayName": "MSVC x64 Release (Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-msvc-release",
+      "environment": {
+        "VSLANG": "1033"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "GH_BUILD_TESTS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "mingw-x64-release",
+      "configurePreset": "mingw-x64-release"
+    },
+    {
+      "name": "mingw-x64-debug",
+      "configurePreset": "mingw-x64-debug"
+    },
+    {
+      "name": "msvc-x64-release",
+      "configurePreset": "msvc-x64-release",
+      "environment": {
+        "VSLANG": "1033"
+      }
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "mingw-x64-release",
+      "configurePreset": "mingw-x64-release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "mingw-x64-debug",
+      "configurePreset": "mingw-x64-debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "msvc-x64-release",
+      "configurePreset": "msvc-x64-release",
+      "environment": {
+        "VSLANG": "1033"
+      },
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

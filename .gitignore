@@ -1,0 +1,13 @@
+build*/
+out/
+.vs/
+*.user
+*.suo
+*.pdb
+*.ilk
+*.obj
+*.exe
+*.png
+*.bmp
+settings.json
+!docs/**/*.png
