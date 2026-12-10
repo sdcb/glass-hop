@@ -50,6 +50,25 @@ static void enable_dpi_awareness(void) {
     SetProcessDPIAware();
 }
 
+static float get_system_dpi_scale(void) {
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    if (user32) {
+        typedef UINT(WINAPI *GetDpiForSysFn)(void);
+        GetDpiForSysFn fn = (GetDpiForSysFn)(void *)GetProcAddress(user32, "GetDpiForSystem");
+        if (fn) {
+            UINT dpi = fn();
+            if (dpi >= 96) return (float)dpi / 96.0f;
+        }
+    }
+    HDC dc = GetDC(NULL);
+    if (dc) {
+        int dpi = GetDeviceCaps(dc, LOGPIXELSX);
+        ReleaseDC(NULL, dc);
+        if (dpi >= 96) return (float)dpi / 96.0f;
+    }
+    return 1.0f;
+}
+
 static float get_window_dpi_scale(HWND hwnd) {
     HMODULE user32 = GetModuleHandleW(L"user32.dll");
     if (user32) {
@@ -347,6 +366,16 @@ static LRESULT CALLBACK gh_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 SetWindowPos(hwnd, NULL, sug->left, sug->top,
                              sug->right - sug->left, sug->bottom - sug->top,
                              SWP_NOZORDER | SWP_NOACTIVATE);
+                RECT cr;
+                GetClientRect(hwnd, &cr);
+                UINT nw = (UINT)(cr.right - cr.left);
+                UINT nh = (UINT)(cr.bottom - cr.top);
+                if (nw >= 16 && nh >= 16) {
+                    app->width = nw;
+                    app->height = nh;
+                    gh_hud_invalidate_target(&app->hud);
+                    gh_d3d11_resize(&app->d3d, nw, nh, app->dpi_scale * 96.0f);
+                }
             }
             return 0;
 
@@ -431,17 +460,28 @@ static LRESULT CALLBACK gh_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 if (wParam == VK_ESCAPE) {
                     if (app->hud.settings_open) {
                         app->hud.settings_open = false;
+                        gh_audio_play_sfx(app->audio, GH_SFX_UI_CLICK, 0.0f, 0.65f);
                     } else if (app->session.selected_cell >= 0) {
                         gh_session_clear_selection(&app->session);
+                        gh_audio_play_sfx(app->audio, GH_SFX_UI_CLICK, 0.0f, 0.55f);
+                    } else {
+                        app->hud.settings_open = true;
+                        gh_audio_play_sfx(app->audio, GH_SFX_UI_CLICK, 0.25f, 0.70f);
                     }
                 } else if (wParam == 'H') {
                     hevt.action = GH_HUD_ACT_HINT;
-                } else if (wParam == 'Z') {
+                } else if (wParam == 'Z' || wParam == 'U') {
                     hevt.action = GH_HUD_ACT_UNDO;
                 } else if (wParam == 'V' || wParam == VK_SPACE) {
                     hevt.action = GH_HUD_ACT_CAMERA;
                 } else if (wParam == 'M') {
+                    hevt.action = GH_HUD_ACT_TOGGLE_SFX;
+                } else if (wParam == 'B') {
                     hevt.action = GH_HUD_ACT_TOGGLE_BGM;
+                } else if (wParam == 'N') {
+                    hevt.action = GH_HUD_ACT_NEW_GAME;
+                } else if (wParam == 'S') {
+                    hevt.action = GH_HUD_ACT_TOGGLE_SETTINGS;
                 }
                 if (hevt.action != GH_HUD_ACT_NONE) {
                     handle_hud_event(app, &hevt);
@@ -496,14 +536,21 @@ int gh_app_run(HINSTANCE hInstance, int nCmdShow) {
     wc.lpszClassName = L"GlassHopWindowClass";
     RegisterClassExW(&wc);
 
-    int screen_w = GetSystemMetrics(SM_CXSCREEN);
-    int screen_h = GetSystemMetrics(SM_CYSCREEN);
-    int win_w = (screen_w >= 1440) ? 1320 : (screen_w - 80);
-    int win_h = (screen_h >= 960) ? 880 : (screen_h - 80);
-    if (win_w < 960) win_w = 960;
-    if (win_h < 680) win_h = 680;
-    int win_x = (screen_w - win_w) / 2;
-    int win_y = (screen_h - win_h) / 2;
+    RECT work = { 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    int work_w = work.right - work.left;
+    int work_h = work.bottom - work.top;
+    float sys_dpi = get_system_dpi_scale();
+    int target_w = (int)(1240.0f * sys_dpi + 0.5f);
+    int target_h = (int)(840.0f * sys_dpi + 0.5f);
+    int max_w = work_w - (int)(48.0f * sys_dpi);
+    int max_h = work_h - (int)(48.0f * sys_dpi);
+    int win_w = (target_w < max_w) ? target_w : max_w;
+    int win_h = (target_h < max_h) ? target_h : max_h;
+    if (win_w < 840) win_w = work_w < 840 ? work_w : 840;
+    if (win_h < 620) win_h = work_h < 620 ? work_h : 620;
+    int win_x = work.left + (work_w - win_w) / 2;
+    int win_y = work.top + (work_h - win_h) / 2;
 
     app.hwnd = CreateWindowExW(
         0, wc.lpszClassName, L"琉璃跳棋 · GlassHop",
@@ -728,7 +775,9 @@ int gh_app_render_screenshot(const wchar_t *scene_name, const wchar_t *out_path,
 
     gh_session_init(&session, &settings, &stats);
 
-    if (!gh_d3d11_init_offscreen(&d3d, width, height, 96.0f) ||
+    float test_dpi_scale = (wcscmp(scene_name, L"hidpi") == 0) ? 1.5f : 1.0f;
+
+    if (!gh_d3d11_init_offscreen(&d3d, width, height, 96.0f * test_dpi_scale) ||
         !gh_scene_init(&scene, &d3d) ||
         !gh_hud_init(&hud, &d3d)) {
         gh_hud_destroy(&hud);
@@ -788,6 +837,11 @@ int gh_app_render_screenshot(const wchar_t *scene_name, const wchar_t *out_path,
         session.turn_count = 29;
         session.victory_time = 1.6f;
         scene.time = 1.6f;
+    } else if (wcscmp(scene_name, L"hidpi") == 0) {
+        hud.settings_open = true;
+        hud.settings_anim = 1.0f;
+        setup_showcase_midgame(&session);
+        scene.time = 1.2f;
     } else {
         scene.time = 0.5f;
     }
@@ -796,7 +850,7 @@ int gh_app_render_screenshot(const wchar_t *scene_name, const wchar_t *out_path,
     gh_d3d11_begin_3d(&d3d, 0.09f, 0.06f, 0.045f);
     gh_scene_render(&scene, &d3d, &session);
     if (gh_d3d11_begin_2d(&d3d)) {
-        gh_hud_render(&hud, &d3d, &scene, &session, 1.0f);
+        gh_hud_render(&hud, &d3d, &scene, &session, test_dpi_scale);
         gh_d3d11_end_and_present(&d3d, false);
     }
 

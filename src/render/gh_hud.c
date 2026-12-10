@@ -339,10 +339,12 @@ void gh_hud_render(
     hud->last_h = h;
     hud->button_count = 0;
 
+    /* D2D render target is already configured with physical DPI (r->dpi),
+     * so all coordinates in [0..w, 0..h] are in DIPs — keep identity transform! */
     D2D1_MATRIX_3X2_F xf;
     memset(&xf, 0, sizeof(xf));
-    xf.m[0][0] = dpi_scale;
-    xf.m[1][1] = dpi_scale;
+    xf.m[0][0] = 1.0f;
+    xf.m[1][1] = 1.0f;
     rt->lpVtbl->SetTransform(rt, &xf);
 
     /* ---- 0. Projected 3D Multi-Hop Waypoint Number Badges on Board ---- */
